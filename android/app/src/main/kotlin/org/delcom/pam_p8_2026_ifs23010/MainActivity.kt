@@ -1,4 +1,4 @@
-package org.delcom.pam_p8_2026_ifs23010
+package org.delcom.pam_p8_2026_1fs23010
 
 import io.flutter.embedding.android.FlutterActivity
 

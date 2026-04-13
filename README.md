@@ -1,4 +1,4 @@
-# pam_p8_2026_ifs23010
+# pam_p8_2026_1fs23010
 
 pam_praktikum 8
 

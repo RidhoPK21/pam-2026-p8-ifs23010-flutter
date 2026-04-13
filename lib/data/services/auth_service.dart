@@ -32,6 +32,14 @@ class AuthService {
       body: jsonEncode({'name': name, 'username': username, 'password': password}),
     );
 
+    // 👇 👇 👇 TAMBAHKAN BARIS INI UNTUK DEBUGGING 👇 👇 👇
+    print('--- DEBUGGING REGISTER ---');
+    print('URL Tujuan: $uri');
+    print('Status Code: ${response.statusCode}');
+    print('Response Body (Isi dari server): \n${response.body}');
+    print('--------------------------');
+    // 👆 👆 👆 ===================================== 👆 👆 👆
+
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode == 200 || response.statusCode == 201) {
       final userId = (body['data'] as Map<String, dynamic>)['userId'] as String;
