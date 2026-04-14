@@ -28,7 +28,7 @@ class TodoModel {
       title:       json['title']       as String?          ?? '',
       description: json['description'] as String?          ?? '',
       isDone:      json['isDone']      as bool?            ?? false,  // null-safe
-      urlCover:    json['urlCover']    as String?,
+      urlCover:    json['cover']    as String?,
       createdAt:   json['createdAt']   as String?          ?? '',
       updatedAt:   json['updatedAt']   as String?          ?? '',
     );

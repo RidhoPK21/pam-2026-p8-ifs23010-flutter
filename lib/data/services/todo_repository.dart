@@ -12,12 +12,37 @@ class TodoRepository {
 
   final TodoService _service;
 
+  // ─────────────────────────────────────────────
+  // Tambahan Fungsi Get Stats
+  // ─────────────────────────────────────────────
+  Future<ApiResponse<Map<String, dynamic>>> getStats({
+    required String authToken,
+  }) async {
+    try {
+      return await _service.getStats(authToken: authToken);
+    } catch (e) {
+      return ApiResponse(success: false, message: 'Terjadi kesalahan jaringan: $e');
+    }
+  }
+
+  // ─────────────────────────────────────────────
+  // Update Fungsi Get Todos (Paginasi & Filter)
+  // ─────────────────────────────────────────────
   Future<ApiResponse<List<TodoModel>>> getTodos({
     required String authToken,
     String search = '',
+    int page = 1,
+    int perPage = 10,
+    bool? isDone,
   }) async {
     try {
-      return await _service.getTodos(authToken: authToken, search: search);
+      return await _service.getTodos(
+        authToken: authToken,
+        search: search,
+        page: page,
+        perPage: perPage,
+        isDone: isDone,
+      );
     } catch (e) {
       return ApiResponse(success: false, message: 'Terjadi kesalahan jaringan: $e');
     }

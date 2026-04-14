@@ -1,4 +1,3 @@
-
 // lib/features/home/home_screen.dart
 
 import 'package:flutter/material.dart';
@@ -23,7 +22,8 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final token = context.read<AuthProvider>().authToken;
       if (token != null) {
-        context.read<TodoProvider>().loadTodos(authToken: token);
+        // Memuat statistik saat halaman beranda pertama kali dibuka
+        context.read<TodoProvider>().loadStats(authToken: token);
       }
     });
   }
@@ -35,6 +35,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final provider     = context.watch<TodoProvider>();
     final themeProvider = context.watch<ThemeProvider>();
     final isDark       = themeProvider.isDark;
+
+    // Mengambil data statistik dari provider
+    final stats = provider.stats;
+    final int total = stats?['total'] ?? 0;
+    // 👇 PERBAIKAN: Menggunakan key 'complete' dan 'active' sesuai dengan backend Ktor 👇
+    final int done = stats?['complete'] ?? 0;
+    final int pending = stats?['active'] ?? 0;
+
+    // Menghitung persentase progres (hindari pembagian dengan 0)
+    final double progress = total == 0 ? 0.0 : (done / total);
 
     return Scaffold(
       appBar: AppBar(
@@ -65,38 +75,70 @@ class _HomeScreenState extends State<HomeScreen> {
         onRefresh: () async {
           final token = context.read<AuthProvider>().authToken;
           if (token != null) {
-            await context.read<TodoProvider>().loadTodos(authToken: token);
+            await context.read<TodoProvider>().loadStats(authToken: token);
           }
         },
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // ── Statistik ──
+            // ── Progres Todo (LinearProgressIndicator) ──
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Progres Todo',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  '${(progress * 100).toStringAsFixed(0)}%',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.primary,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 12,
+                backgroundColor: colorScheme.surfaceContainerHighest,
+                color: colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // ── Statistik Card ──
             Row(
               children: [
                 _StatCard(
                   label: 'Total',
-                  value: provider.totalTodos,
+                  value: total,
                   color: colorScheme.primary,
                   icon: Icons.list_alt_rounded,
                 ),
                 const SizedBox(width: 12),
                 _StatCard(
                   label: 'Selesai',
-                  value: provider.doneTodos,
+                  value: done,
                   color: Colors.green,
                   icon: Icons.check_circle_rounded,
                 ),
                 const SizedBox(width: 12),
                 _StatCard(
                   label: 'Belum',
-                  value: provider.pendingTodos,
+                  value: pending,
                   color: Colors.orange,
                   icon: Icons.pending_rounded,
                 ),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 32),
 
             // ── Shortcut ke Todos ──
             Text(
@@ -119,7 +161,13 @@ class _HomeScreenState extends State<HomeScreen> {
               title: 'Todo Baru',
               subtitle: 'Tambahkan todo baru',
               color: colorScheme.secondaryContainer,
-              onTap: () => context.push(RouteConstants.todosAdd),
+              onTap: () => context.push(RouteConstants.todosAdd).then((_) {
+                // Refresh statistik jika kembali dari halaman tambah todo
+                final token = context.read<AuthProvider>().authToken;
+                if (token != null) {
+                  context.read<TodoProvider>().loadStats(authToken: token);
+                }
+              }),
             ),
           ],
         ),
@@ -145,8 +193,9 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Card(
+        elevation: 1,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
           child: Column(
             children: [
               Icon(icon, color: color, size: 28),
@@ -185,19 +234,18 @@ class _QuickAccessCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      elevation: 1,
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
         leading: CircleAvatar(
           backgroundColor: color,
           child: Icon(icon, size: 22),
         ),
-        title: Text(title,
-            style: const TextStyle(fontWeight: FontWeight.w600)),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(subtitle),
-        trailing:
-        const Icon(Icons.arrow_forward_ios_rounded, size: 16),
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       ),
     );
   }

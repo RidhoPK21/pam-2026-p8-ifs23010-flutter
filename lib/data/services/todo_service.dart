@@ -22,14 +22,53 @@ class TodoService {
   };
 
   // ─────────────────────────────────────────────
-  // GET /todos?search=
+  // GET /todos/stats
+  // Response dari BE: { data: { stats: { total, complete, active } } }
+  // ─────────────────────────────────────────────
+  Future<ApiResponse<Map<String, dynamic>>> getStats({
+    required String authToken,
+  }) async {
+    final uri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.todos}/stats');
+
+    final response = await _client.get(uri, headers: _authHeader(authToken));
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+
+    if (response.statusCode == 200) {
+      final data = body['data'] as Map<String, dynamic>;
+      // Mengambil objek 'stats' dari dalam 'data' agar sesuai dengan home_screen
+      final statsData = data['stats'] as Map<String, dynamic>? ?? {};
+      return ApiResponse(success: true, message: body['message'] as String, data: statsData);
+    }
+    return ApiResponse(success: false, message: _parseError(response));
+  }
+
+  // ─────────────────────────────────────────────
+  // GET /todos?search=&page=&perPage=&filter=
   // ─────────────────────────────────────────────
   Future<ApiResponse<List<TodoModel>>> getTodos({
     required String authToken,
     String search = '',
+    int page = 1,
+    int perPage = 10,
+    bool? isDone,
   }) async {
+    // Menyusun query parameters untuk Paginasi dan Filter
+    final queryParams = <String, String>{
+      'page': page.toString(),
+      'perPage': perPage.toString(),
+    };
+
+    if (search.isNotEmpty) queryParams['search'] = search;
+
+    // 👇 PERBAIKAN FILTER: Disesuaikan dengan ekspektasi Ktor (complete / active) 👇
+    if (isDone == true) {
+      queryParams['filter'] = 'complete';
+    } else if (isDone == false) {
+      queryParams['filter'] = 'active';
+    }
+
     final uri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.todos}')
-        .replace(queryParameters: search.isNotEmpty ? {'search': search} : null);
+        .replace(queryParameters: queryParams);
 
     final response = await _client.get(uri, headers: _authHeader(authToken));
     final body = jsonDecode(response.body) as Map<String, dynamic>;

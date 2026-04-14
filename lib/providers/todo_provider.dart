@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart'; // Ditambahkan untuk menghapus cache gambar
 import '../data/models/todo_model.dart';
 import '../data/services/todo_repository.dart';
 
@@ -21,34 +22,92 @@ class TodoProvider extends ChangeNotifier {
   String _errorMessage = '';
   String _searchQuery = '';
 
+  // State Paginasi
+  int _currentPage = 1;
+  bool _hasMore = true;
+  bool _isLoadingMore = false;
+
+  // State Filter ('all', 'done', 'pending')
+  String _currentFilter = 'all';
+
+  // State Statistik
+  Map<String, dynamic>? _stats;
+
   // ── Getters ──────────────────────────────────
   TodoStatus get status       => _status;
   TodoModel? get selectedTodo => _selectedTodo;
   String get errorMessage     => _errorMessage;
+  List<TodoModel> get todos   => List.unmodifiable(_todos);
 
-  List<TodoModel> get todos {
-    if (_searchQuery.isEmpty) return List.unmodifiable(_todos);
-    return _todos
-        .where((t) =>
-        t.title.toLowerCase().contains(_searchQuery.toLowerCase()))
-        .toList();
+  // Getters Paginasi & Filter
+  bool get hasMore => _hasMore;
+  bool get isLoadingMore => _isLoadingMore;
+  String get currentFilter => _currentFilter;
+
+  // Getters Statistik
+  Map<String, dynamic>? get stats => _stats;
+
+  // ── Load Stats ──────────────────────────────
+  Future<void> loadStats({required String authToken}) async {
+    final result = await _repository.getStats(authToken: authToken);
+    if (result.success && result.data != null) {
+      _stats = result.data;
+      notifyListeners();
+    }
   }
 
-  int get totalTodos   => _todos.length;
-  int get doneTodos    => _todos.where((t) => t.isDone).length;
-  int get pendingTodos => _todos.where((t) => !t.isDone).length;
+  // ── Fetch Todos (Paginasi & Filter) ─────────
+  Future<void> fetchTodos({
+    required String authToken,
+    bool refresh = false
+  }) async {
+    if (refresh) {
+      _currentPage = 1;
+      _hasMore = true;
+      _todos.clear();
+      _setStatus(TodoStatus.loading);
+    } else {
+      if (!_hasMore || _isLoadingMore) return;
+      _isLoadingMore = true;
+      notifyListeners(); // Tampilkan indikator loading di bawah
+    }
 
-  // ── Load All Todos ────────────────────────────
-  Future<void> loadTodos({required String authToken}) async {
-    _setStatus(TodoStatus.loading);
-    final result = await _repository.getTodos(authToken: authToken);
+    // Konversi filter teks ke boolean untuk diteruskan ke Service
+    bool? isDoneParam;
+    if (_currentFilter == 'done') isDoneParam = true;
+    if (_currentFilter == 'pending') isDoneParam = false;
+
+    final result = await _repository.getTodos(
+      authToken: authToken,
+      search: _searchQuery,
+      page: _currentPage,
+      perPage: 10,
+      isDone: isDoneParam,
+    );
+
     if (result.success && result.data != null) {
-      _todos = result.data!;
+      final fetchedTodos = result.data!;
+
+      // Jika data yang dikembalikan kurang dari perPage (10), berarti data habis
+      if (fetchedTodos.isEmpty || fetchedTodos.length < 10) {
+        _hasMore = false;
+      }
+
+      if (refresh) {
+        _todos = fetchedTodos;
+      } else {
+        _todos.addAll(fetchedTodos);
+      }
+
+      _currentPage++;
       _setStatus(TodoStatus.success);
     } else {
       _errorMessage = result.message;
       _setStatus(TodoStatus.error);
     }
+
+    _isLoadingMore = false;
+    notifyListeners();
   }
 
   // ── Load Single Todo ──────────────────────────
@@ -81,11 +140,9 @@ class TodoProvider extends ChangeNotifier {
       description: description,
     );
     if (result.success) {
-      final listResult = await _repository.getTodos(authToken: authToken);
-      if (listResult.success && listResult.data != null) {
-        _todos = listResult.data!;
-      }
-      _setStatus(TodoStatus.success);
+      // Refresh list dan stats setelah menambah
+      await fetchTodos(authToken: authToken, refresh: true);
+      await loadStats(authToken: authToken);
       return true;
     }
     _errorMessage = result.message;
@@ -110,24 +167,12 @@ class TodoProvider extends ChangeNotifier {
       isDone:      isDone,
     );
     if (result.success) {
-      // Fetch keduanya dulu, baru notify sekali
-      final results = await Future.wait([
-        _repository.getTodoById(authToken: authToken, todoId: todoId),
-        _repository.getTodos(authToken: authToken),
+      // Refresh list, detail, dan stats
+      await Future.wait([
+        loadTodoById(authToken: authToken, todoId: todoId),
+        fetchTodos(authToken: authToken, refresh: true),
+        loadStats(authToken: authToken),
       ]);
-
-      final detailResult = results[0];
-      final listResult   = results[1];
-
-      if (detailResult.success && detailResult.data != null) {
-        _selectedTodo = detailResult.data as TodoModel;
-      }
-      if (listResult.success && listResult.data != null) {
-        _todos = listResult.data as List<TodoModel>;
-      }
-
-      // Notify hanya sekali setelah semua data siap
-      _setStatus(TodoStatus.success);
       return true;
     }
     _errorMessage = result.message;
@@ -151,25 +196,16 @@ class TodoProvider extends ChangeNotifier {
       imageBytes:    imageBytes,
       imageFilename: imageFilename,
     );
+
     if (result.success) {
-      // Fetch keduanya dulu, baru notify sekali
-      final results = await Future.wait([
-        _repository.getTodoById(authToken: authToken, todoId: todoId),
-        _repository.getTodos(authToken: authToken),
+      // 👇 MEMBERSIHKAN CACHE GAMBAR AGAR GAMBAR BARU MUNCUL 👇
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+
+      await Future.wait([
+        loadTodoById(authToken: authToken, todoId: todoId),
+        fetchTodos(authToken: authToken, refresh: true),
       ]);
-
-      final detailResult = results[0];
-      final listResult   = results[1];
-
-      if (detailResult.success && detailResult.data != null) {
-        _selectedTodo = detailResult.data as TodoModel;
-      }
-      if (listResult.success && listResult.data != null) {
-        _todos = listResult.data as List<TodoModel>;
-      }
-
-      // Notify hanya sekali setelah semua data siap
-      _setStatus(TodoStatus.success);
       return true;
     }
     _errorMessage = result.message;
@@ -186,10 +222,10 @@ class TodoProvider extends ChangeNotifier {
     final result = await _repository.deleteTodo(
         authToken: authToken, todoId: todoId);
     if (result.success) {
-      // Hapus dari list lokal langsung tanpa fetch ulang
-      _todos.removeWhere((t) => t.id == todoId);
+      // Refresh list dan stats setelah menghapus
+      await fetchTodos(authToken: authToken, refresh: true);
+      await loadStats(authToken: authToken);
       _selectedTodo = null;
-      _setStatus(TodoStatus.success);
       return true;
     }
     _errorMessage = result.message;
@@ -197,10 +233,17 @@ class TodoProvider extends ChangeNotifier {
     return false;
   }
 
+  // ── Set Filter ────────────────────────────────
+  void setFilter(String authToken, String filter) {
+    if (_currentFilter == filter) return;
+    _currentFilter = filter;
+    fetchTodos(authToken: authToken, refresh: true);
+  }
+
   // ── Search ────────────────────────────────────
-  void updateSearchQuery(String query) {
+  void updateSearchQuery(String authToken, String query) {
     _searchQuery = query;
-    notifyListeners();
+    fetchTodos(authToken: authToken, refresh: true);
   }
 
   void clearSelectedTodo() {

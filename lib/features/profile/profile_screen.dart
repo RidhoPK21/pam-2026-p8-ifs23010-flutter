@@ -1,6 +1,7 @@
 // lib/features/profile/profile_screen.dart
 
 import 'dart:io';
+import 'dart:typed_data'; // Ditambahkan untuk Uint8List
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -25,6 +26,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late TextEditingController _nameCtrl;
   late TextEditingController _userCtrl;
   bool _profileLoading = false;
+
+  // State untuk preview gambar instan (Web & Mobile)
+  Uint8List? _previewImageBytes;
 
   // ── Change Password State ───────────
   final _passFormKey = GlobalKey<FormState>();
@@ -54,7 +58,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  // ── Foto Profil ─────────────────────
+  // ── Foto Profil (Cross-Platform) ─────
   Future<void> _pickPhoto() async {
     final picker = ImagePicker();
 
@@ -63,7 +67,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           source: source, imageQuality: 80, maxWidth: 512);
       if (picked == null || !mounted) return;
 
+      // Baca sebagai byte (berfungsi di Web, Android, iOS)
       final bytes = await picked.readAsBytes();
+
+      // Tampilkan preview instan menggunakan Image.memory
+      setState(() {
+        _previewImageBytes = bytes;
+      });
+
+      // Lakukan proses upload ke server di latar belakang
       final success = await context.read<AuthProvider>().updatePhoto(
         imageFile:     kIsWeb ? null : File(picked.path),
         imageBytes:    bytes,
@@ -79,7 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     if (kIsWeb) {
-      // Di web hanya ada galeri
+      // Di web, kamera seringkali butuh izin kompleks, langsung gunakan galeri
       pickFrom(ImageSource.gallery);
       return;
     }
@@ -227,10 +239,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       CircleAvatar(
                         radius: 54,
                         backgroundColor: colorScheme.primaryContainer,
-                        backgroundImage: user?.urlPhoto != null
-                            ? NetworkImage(user!.urlPhoto!)
-                            : null,
-                        child: user?.urlPhoto == null
+                        // Gunakan preview lokal jika ada, jika tidak gunakan URL, jika tidak null
+                        backgroundImage: _previewImageBytes != null
+                            ? MemoryImage(_previewImageBytes!) as ImageProvider
+                            : (user?.urlPhoto != null ? NetworkImage(user!.urlPhoto!) : null),
+                        // Tampilkan inisial jika tidak ada gambar sama sekali
+                        child: (_previewImageBytes == null && user?.urlPhoto == null)
                             ? Text(
                           (user?.name.isNotEmpty == true)
                               ? user!.name[0].toUpperCase()
@@ -400,6 +414,7 @@ class _SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      elevation: 1,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

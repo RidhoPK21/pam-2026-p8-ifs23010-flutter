@@ -1,11 +1,13 @@
 // lib/features/todos/todos_detail_screen.dart
 
 import 'dart:io';
+import 'dart:typed_data'; // Ditambahkan untuk Uint8List
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import '../../core/constants/api_constants.dart'; // Ditambahkan untuk ApiConstants
 import '../../core/constants/route_constants.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/todo_provider.dart';
@@ -24,6 +26,9 @@ class TodosDetailScreen extends StatefulWidget {
 }
 
 class _TodosDetailScreenState extends State<TodosDetailScreen> {
+  // Variabel untuk menyimpan gambar sementara secara lokal agar langsung muncul
+  Uint8List? _previewImageBytes;
+
   @override
   void initState() {
     super.initState();
@@ -43,7 +48,13 @@ class _TodosDetailScreenState extends State<TodosDetailScreen> {
         source: ImageSource.gallery, imageQuality: 80, maxWidth: 1024);
     if (picked == null || !mounted) return;
 
-    final bytes    = await picked.readAsBytes();
+    final bytes = await picked.readAsBytes();
+
+    // Tampilkan gambar secara instan di layar sebelum menunggu server
+    setState(() {
+      _previewImageBytes = bytes;
+    });
+
     final token    = context.read<AuthProvider>().authToken ?? '';
     final provider = context.read<TodoProvider>();
 
@@ -163,27 +174,44 @@ class _TodosDetailScreenState extends State<TodosDetailScreen> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      todo.urlCover != null
-                          ? Image.network(todo.urlCover!,
+                      // Logika Penampilan Gambar:
+                      // 1. Jika ada preview lokal, langsung tampilkan
+                      if (_previewImageBytes != null)
+                        Image.memory(
+                          _previewImageBytes!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Icon(
-                              Icons.image_not_supported_outlined,
-                              size: 48))
-                          : Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.add_photo_alternate_outlined,
-                                size: 48),
-                            const SizedBox(height: 8),
-                            Text('Ketuk untuk menambah cover',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall),
-                          ],
+                        )
+                      // 2. Jika tidak ada preview tapi URL cover tersedia dari server, tampilkan via HTTP
+                      else if (todo.urlCover != null)
+                        Image.network(
+                          // Merakit URL Gambar Ktor dan menambahkan Cache Buster ?v=...
+                          '${ApiConstants.baseUrl}/images/todos/${todo.id}?v=${DateTime.now().millisecondsSinceEpoch}',
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, error, ___) {
+                            print('ERROR RENDER GAMBAR: $error');
+                            return const Icon(
+                                Icons.image_not_supported_outlined,
+                                size: 48);
+                          },
+                        )
+                      // 3. Jika sama sekali tidak ada gambar
+                      else
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.add_photo_alternate_outlined,
+                                  size: 48),
+                              const SizedBox(height: 8),
+                              Text('Ketuk untuk menambah cover',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (todo.urlCover != null)
+                      // Label Edit Gambar
+                      if (_previewImageBytes != null || todo.urlCover != null)
                         Positioned(
                           bottom: 0,
                           right: 0,
